@@ -193,8 +193,8 @@ input.ty:focus{outline:none;border-color:var(--sel)}
  <p>從一間只有原料倉庫的空工廠開始，照影片的製程一路買齊設計、開模、射出、修整、品管、包裝六台機台。每台機台都是一個英文小遊戲。</p>
  <p id="dDesc"></p>
  <h3>選模式</h3>
- <div class="shop"><button class="bb r" id="bStart" style="font-size:19px">5 天挑戰（上排行榜）</button><button class="bb k" id="bEndless" style="font-size:17px">無盡模式（自由經營）</button></div>
- <p class="note">5 天挑戰：開始前先填暱稱和學號，經營 5 天後自動結算並上傳。分數 = 5 天總營收 × 小遊戲正確率（只算第一次作答）。看廣告拿到的錢不算營收。</p>
+ <div class="shop"><button class="bb r" id="bStart" style="font-size:19px">排行榜</button><button class="bb k" id="bEndless" style="font-size:17px">無盡模式（自由經營）</button></div>
+ <p class="note">排行榜：先填暱稱和學號，玩 5 天後自動結算上傳。分數 = 總營收 × 小遊戲正確率（只算第一次作答），看廣告拿到的錢不算營收。<b>第一名可以領神秘獎勵！</b></p>
  <p class="note" id="dlNote"></p>
 </div></div>
 
@@ -218,16 +218,16 @@ input.ty:focus{outline:none;border-color:var(--sel)}
  <button class="bb" id="vClose">關閉</button>
 </div></div>
 <div class="ov" id="ovName"><div class="panel">
- <h2>報名 5 天挑戰</h2>
- <p>填好暱稱和學號就開始。挑戰結束時，成績會用這個名字自動上傳到排行榜。</p>
+ <h2>加入排行榜</h2>
+ <p>填好暱稱和學號就開始。玩完 5 天，成績會用這個名字自動上傳。第一名可以領神秘獎勵！</p>
  <form class="form" id="nmForm"><label>暱稱<input id="nmName" maxlength="12" required placeholder="最多 12 個字" autocomplete="nickname"></label><label>學號<input id="nmSid" maxlength="12" required placeholder="例如 4B012345" autocapitalize="characters"></label></form>
  <p class="note" style="margin:0 0 6px">排行榜上的暱稱和學號，所有玩這個遊戲的人都看得到。</p>
- <div class="shop"><button class="bb r" id="nmGo">開始挑戰</button><button class="bb k" id="nmBack">返回</button></div>
+ <div class="shop"><button class="bb r" id="nmGo">開始</button><button class="bb k" id="nmBack">返回</button></div>
  <div class="fb" id="nmFb"></div>
 </div></div>
 <div class="ov" id="ovBoard"><div class="panel">
- <h2>排行榜　5 天挑戰</h2>
- <p>分數 = 5 天總營收 × 小遊戲正確率。每個人只保留最好的一次。</p>
+ <h2>排行榜</h2>
+ <p class="spec" style="font-size:18px;margin-bottom:4px">第一名可以領神秘獎勵！</p><p>分數 = 總營收 × 小遊戲正確率。每個人只保留最好的一次。</p>
  <p class="spec" id="dlBoard" style="font-size:17px"></p>
  <div id="bdBody"></div>
  <button class="bb" id="bdClose">關閉</button>
@@ -413,7 +413,7 @@ function nextQ(){if(!used.q.length)used.q=shuffle(QUIZ);return used.q.pop()}
 function nextV(f){if(!used.v.length)used.v=shuffle(VOCAB.filter(D().pool));let i=used.v.findIndex(f||(()=>true));if(i<0){used.v=shuffle(VOCAB.filter(D().pool));i=0}return used.v.splice(i,1)[0]}
 const ov=id=>document.querySelectorAll('.ov').forEach(o=>o.classList.toggle('on',o.id===id));
 let tt;function toast(m,k=''){const e=$('#toast');e.textContent=m;e.className='toast on '+k;clearTimeout(tt);tt=setTimeout(()=>e.className='toast',2200)}
-function hud(){$('#hud').innerHTML=`<span>第 <b>${day}</b>${challenge?' / 5':''} 天${challenge?'（挑戰）':''}</span><span>資金 <b>${fmt(money)}</b><button class="plus" data-ad aria-label="看廣告領資金" title="看廣告領資金">+</button></span><span>原料一批 ${fmt(matCost())}</span><span class="sp"></span><span>累計營收 ${fmt(rev)}</span>`;
+function hud(){$('#hud').innerHTML=`<span>第 <b>${day}</b>${challenge?' / 5':''} 天${challenge?'（排行榜）':''}</span><span>資金 <b>${fmt(money)}</b><button class="plus" data-ad aria-label="看廣告領資金" title="看廣告領資金">+</button></span><span>原料一批 ${fmt(matCost())}</span><span class="sp"></span><span>累計營收 ${fmt(rev)}</span>`;
  $('#bGo').disabled=phase!=='idle';
  $('#bGo').textContent=owned(3)?`開工生產（原料 ${fmt(matCost())}）`:'先買射出成型機'}
 function newOrder(){const c=pick(COLORS);return{cust:pick(CUST),color:c[0],zh:c[1],hex:c[2],qty:30+day*4}}
@@ -483,7 +483,7 @@ function daySummary(){const b=batch;
  $('#dayBody').innerHTML=`<h2>第 ${day} 天出貨完成</h2><p>${esc(b.order.cust)} 收到 ${b.bricks} 塊${b.order.zh}色積木，每塊 $${b.price.toFixed(2)}。</p>
  <div class="rows">${b.rows.map(([n,q,t])=>`<div class="rw"><span>${n}</span><span class="m"><i style="width:${Math.round(q*100)}%"></i></span><span>${Math.round(q*100)}%</span></div>`).join('')}</div>
  <div class="stats"><div class="stat"><b>${b.bricks}</b><span>產出積木</span></div><div class="stat"><b>$${b.price.toFixed(2)}</b><span>每塊售價</span></div><div class="stat"><b>${fmt(b.income)}</b><span>今日營收</span></div><div class="stat"><b>${fmt(money)}</b><span>目前資金</span></div></div>
- <p>明天原料會漲到 ${fmt(Math.round(60*Math.pow(1+D().infl,day)))}。記得用賺的錢買新機台或升級。</p>${challenge&&day>=5?'<button class="bb r" id="bNext">看 5 天挑戰成績</button>':`<button class="bb r" id="bNext">進入第 ${day+1} 天</button>`}`;
+ <p>明天原料會漲到 ${fmt(Math.round(60*Math.pow(1+D().infl,day)))}。記得用賺的錢買新機台或升級。</p>${challenge&&day>=5?'<button class="bb r" id="bNext">看結算成績</button>':`<button class="bb r" id="bNext">進入第 ${day+1} 天</button>`}`;
  ov('ovDay');$('#bNext').focus();$('#bNext').onclick=()=>{if(challenge&&day>=5)return finalScore();day++;batch=null;truckGo=-1;pending=newOrder();showOrder(pending);ov('');phase='idle';hud();
   if(money<matCost())toast('資金不夠買原料了，按資金旁邊的 + 看廣告賺錢','bad');else if(day===2&&!owned(1))toast('提示：存錢買設計桌，積木會更值錢','good')}}
 function bankrupt(){phase='over';
@@ -733,7 +733,7 @@ const closed=()=>Date.now()>=DEADLINE;
 let DB=null,UID=null,player=null;
 (async()=>{try{if(!window.claude||!window.claude.use)return;const[d,u]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);DB=d;if(u){try{UID=await u.id()}catch(e){}}}catch(e){}})();
 function leftText(){const ms=DEADLINE-Date.now();if(ms<=0)return'';const d=Math.floor(ms/864e5),h=Math.floor(ms%864e5/36e5);return d?`還剩 ${d} 天 ${h} 小時`:`還剩 ${h} 小時 ${Math.floor(ms%36e5/6e4)} 分`}
-function dlLine(){return closed()?`排行榜已在 ${DL_TEXT} 截止，下面是最終名次。遊戲還是可以玩，但成績不會再上傳。`:`排行榜開放到 ${DL_TEXT}，${leftText()}。`}
+function dlLine(){return closed()?`已在 ${DL_TEXT} 結算，下面是最終名次。遊戲還是可以玩，但成績不會再上傳。`:`結算時間：${DL_TEXT}（${leftText()}）`}
 function refreshDl(){$('#dlNote').textContent=dlLine()}
 /* JSONP keeps working where cross-site fetch is blocked (e.g. Safari) */
 function jsonp(params){return new Promise((res,rej)=>{const cb='bfcb'+Date.now()+Math.floor(Math.random()*1e4),sc=document.createElement('script');
@@ -748,16 +748,16 @@ $('#nmGo').onclick=()=>{const name=$('#nmName').value.trim(),sid=$('#nmSid').val
  if(!name||!sid){$('#nmFb').textContent='請填暱稱和學號';return}
  if(!/^[A-Z0-9]{4,12}$/.test(sid)){$('#nmFb').textContent='學號只能是 4–12 個英文字母或數字';return}
  player={name:name.slice(0,12),sid};try{localStorage.setItem('bf-me',JSON.stringify(player))}catch(e){}
- sfx('buy');challenge=true;newGame();toast(`${player.name} 的 5 天挑戰開始！先點右邊的射出成型機把它買下來`)};
+ sfx('buy');challenge=true;newGame();toast(`${player.name}，開始衝排行榜！先點右邊的射出成型機把它買下來`)};
 let lastEntry=null;
 function finalScore(){phase='over';const a=acc.n?acc.ok/acc.n:0,score=Math.round(rev*a);
  lastEntry={score,rev:Math.round(rev),acc:Math.round(a*1000)/10,diff,days:day};
  const p=player||loadMe();
- $('#dayBody').innerHTML=`<h2>5 天挑戰結束！</h2><p>${esc(p.name||'')}${p.sid?'（'+esc(p.sid)+'）':''}　分數 = 總營收 × 正確率</p>
+ $('#dayBody').innerHTML=`<h2>結算完成！</h2><p>${esc(p.name||'')}${p.sid?'（'+esc(p.sid)+'）':''}　分數 = 總營收 × 正確率</p>
   <div class="big">${score.toLocaleString('en-US')} 分</div>
   <div class="stats"><div class="stat"><b>${fmt(rev)}</b><span>5 天總營收</span></div><div class="stat"><b>${lastEntry.acc}%</b><span>正確率（${acc.ok}/${acc.n}）</span></div><div class="stat"><b>${lv.filter(x=>x).length}/7</b><span>擁有機台</span></div></div>
   <div class="fb" id="upFb">${closed()?'排行榜已截止，這次成績不會上傳。':'成績上傳中…'}</div>
-  <div class="shop"><button class="bb r" id="upGo" hidden>重新上傳</button><button class="bb g" id="upBoard">看排行榜</button><button class="bb k" id="upAgain">再挑戰一次</button></div>
+  <div class="shop"><button class="bb r" id="upGo" hidden>重新上傳</button><button class="bb g" id="upBoard">看排行榜</button><button class="bb k" id="upAgain">再玩一次</button></div>
   ${review.length?`<h3>再複習一下</h3><ul class="list">${review.slice(0,12).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}`;
  ov('ovDay');sfx('win');
  $('#upBoard').onclick=()=>openBoard();$('#upAgain').onclick=()=>ov('ovStart');
