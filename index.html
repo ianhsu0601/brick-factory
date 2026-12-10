@@ -136,6 +136,7 @@ input.ty:focus{outline:none;border-color:var(--sel)}
 .form label{display:grid;gap:4px;font-weight:700;font-size:14px}
 .form input{font:600 17px var(--font);padding:10px 12px;border-radius:var(--rb);border:2px solid var(--line);background:var(--pickbg);color:var(--ink)}
 .form input:focus{outline:none;border-color:var(--sel)}
+.medal{display:inline-grid;place-items:center;min-width:44px;padding:2px 8px;border-radius:99px;font-size:13px;color:#1d2125}.m1{background:#ffd54a}.m2{background:#d7dde4}.m3{background:#f0b27a}
 .big{font:800 clamp(34px,6vw,56px)/1 var(--font);color:var(--acc);margin:6px 0}
 .zhl{display:block;font:600 15px/1.45 'Noto Sans TC',sans-serif;color:var(--mut);margin-top:4px}
 .pick .zhl{font-size:13px;margin-top:2px}
@@ -193,7 +194,8 @@ input.ty:focus{outline:none;border-color:var(--sel)}
  <p id="dDesc"></p>
  <h3>選模式</h3>
  <div class="shop"><button class="bb r" id="bStart" style="font-size:19px">5 天挑戰（上排行榜）</button><button class="bb k" id="bEndless" style="font-size:17px">無盡模式（自由經營）</button></div>
- <p class="note">5 天挑戰：經營 5 天後結算，分數 = 5 天總營收 × 小遊戲正確率（只算第一次作答），可以上傳到排行榜。看廣告拿到的錢不算營收。</p>
+ <p class="note">5 天挑戰：開始前先填暱稱和學號，經營 5 天後自動結算並上傳。分數 = 5 天總營收 × 小遊戲正確率（只算第一次作答）。看廣告拿到的錢不算營收。</p>
+ <p class="note" id="dlNote"></p>
 </div></div>
 
 <div class="ov" id="ovSt"><div class="panel" id="stBody"></div></div>
@@ -215,9 +217,18 @@ input.ty:focus{outline:none;border-color:var(--sel)}
  <div id="vgrid"></div>
  <button class="bb" id="vClose">關閉</button>
 </div></div>
+<div class="ov" id="ovName"><div class="panel">
+ <h2>報名 5 天挑戰</h2>
+ <p>填好暱稱和學號就開始。挑戰結束時，成績會用這個名字自動上傳到排行榜。</p>
+ <form class="form" id="nmForm"><label>暱稱<input id="nmName" maxlength="12" required placeholder="最多 12 個字" autocomplete="nickname"></label><label>學號<input id="nmSid" maxlength="12" required placeholder="例如 4B012345" autocapitalize="characters"></label></form>
+ <p class="note" style="margin:0 0 6px">排行榜上的暱稱和學號，所有玩這個遊戲的人都看得到。</p>
+ <div class="shop"><button class="bb r" id="nmGo">開始挑戰</button><button class="bb k" id="nmBack">返回</button></div>
+ <div class="fb" id="nmFb"></div>
+</div></div>
 <div class="ov" id="ovBoard"><div class="panel">
  <h2>排行榜　5 天挑戰</h2>
  <p>分數 = 5 天總營收 × 小遊戲正確率。每個人只保留最好的一次。</p>
+ <p class="spec" id="dlBoard" style="font-size:17px"></p>
  <div id="bdBody"></div>
  <button class="bb" id="bdClose">關閉</button>
 </div></div>
@@ -714,61 +725,72 @@ function closeAd(){const v=$('#adV');if(v)v.pause();ad=null;phase='idle';ov('');
 $('#hud').addEventListener('click',e=>{if(e.target.closest('[data-ad]'))openAd()});
 
 /* ---------- 5-day challenge & leaderboard ---------- */
-/* Web version (GitHub Pages): paste the Google Apps Script web-app URL here. Inside Claude the Claude leaderboard is used instead. */
+/* Web version (GitHub Pages): the Google Apps Script web-app URL. Inside Claude the Claude leaderboard is used instead. */
 const SHEET_URL='https://script.google.com/macros/s/AKfycbx3dOr4VT7sFhtwBXzBbQXoIxLLLvUFPXxXCaioGMPvzI3KlO5IEP0pzXWd2mxGTNMr/exec';
+const DEADLINE=new Date('2026-12-25T12:00:00+08:00').getTime(),DL_TEXT='12/25（五）中午 12:00';
 const USE_SHEET=()=>!!SHEET_URL&&!(window.claude&&window.claude.use);
-const MAX_REV=10000;
-let DB=null,UID=null;
+const closed=()=>Date.now()>=DEADLINE;
+let DB=null,UID=null,player=null;
 (async()=>{try{if(!window.claude||!window.claude.use)return;const[d,u]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);DB=d;if(u){try{UID=await u.id()}catch(e){}}}catch(e){}})();
+function leftText(){const ms=DEADLINE-Date.now();if(ms<=0)return'';const d=Math.floor(ms/864e5),h=Math.floor(ms%864e5/36e5);return d?`還剩 ${d} 天 ${h} 小時`:`還剩 ${h} 小時 ${Math.floor(ms%36e5/6e4)} 分`}
+function dlLine(){return closed()?`排行榜已在 ${DL_TEXT} 截止，下面是最終名次。遊戲還是可以玩，但成績不會再上傳。`:`排行榜開放到 ${DL_TEXT}，${leftText()}。`}
+function refreshDl(){$('#dlNote').textContent=dlLine()}
+/* JSONP keeps working where cross-site fetch is blocked (e.g. Safari) */
+function jsonp(params){return new Promise((res,rej)=>{const cb='bfcb'+Date.now()+Math.floor(Math.random()*1e4),sc=document.createElement('script');
+ const t=setTimeout(()=>{done();rej(new Error('timeout'))},12000),done=()=>{clearTimeout(t);try{delete window[cb]}catch(e){window[cb]=undefined}sc.remove()};
+ window[cb]=d=>{done();res(d)};sc.onerror=()=>{done();rej(new Error('load'))};
+ sc.src=SHEET_URL+'?'+new URLSearchParams({...params,callback:cb,t:Date.now()});document.body.appendChild(sc)})}
+function loadMe(){try{return JSON.parse(localStorage.getItem('bf-me')||'{}')}catch(e){return{}}}
+function askName(){const me=loadMe();$('#nmName').value=me.name||'';$('#nmSid').value=me.sid||'';$('#nmFb').textContent=closed()?dlLine():'';ov('ovName');setTimeout(()=>$('#nmName').focus(),50)}
+$('#nmForm').onsubmit=e=>{e.preventDefault();$('#nmGo').click()};
+$('#nmBack').onclick=()=>ov('ovStart');
+$('#nmGo').onclick=()=>{const name=$('#nmName').value.trim(),sid=$('#nmSid').value.trim().toUpperCase();
+ if(!name||!sid){$('#nmFb').textContent='請填暱稱和學號';return}
+ if(!/^[A-Z0-9]{4,12}$/.test(sid)){$('#nmFb').textContent='學號只能是 4–12 個英文字母或數字';return}
+ player={name:name.slice(0,12),sid};try{localStorage.setItem('bf-me',JSON.stringify(player))}catch(e){}
+ sfx('buy');challenge=true;newGame();toast(`${player.name} 的 5 天挑戰開始！先點右邊的射出成型機把它買下來`)};
 let lastEntry=null;
 function finalScore(){phase='over';const a=acc.n?acc.ok/acc.n:0,score=Math.round(rev*a);
  lastEntry={score,rev:Math.round(rev),acc:Math.round(a*1000)/10,diff,days:day};
- let saved={};try{saved=JSON.parse(localStorage.getItem('bf-me')||'{}')}catch(e){}
- $('#dayBody').innerHTML=`<h2>5 天挑戰結束！</h2><p>分數 = 總營收 × 正確率</p>
+ const p=player||loadMe();
+ $('#dayBody').innerHTML=`<h2>5 天挑戰結束！</h2><p>${esc(p.name||'')}${p.sid?'（'+esc(p.sid)+'）':''}　分數 = 總營收 × 正確率</p>
   <div class="big">${score.toLocaleString('en-US')} 分</div>
   <div class="stats"><div class="stat"><b>${fmt(rev)}</b><span>5 天總營收</span></div><div class="stat"><b>${lastEntry.acc}%</b><span>正確率（${acc.ok}/${acc.n}）</span></div><div class="stat"><b>${lv.filter(x=>x).length}/7</b><span>擁有機台</span></div></div>
-  <h3>上傳到排行榜</h3>
-  <form class="form" id="upForm"><label>暱稱<input id="upName" maxlength="12" required value="${esc(saved.name||'')}" placeholder="最多 12 個字"></label><label>學號<input id="upSid" maxlength="12" required value="${esc(saved.sid||'')}" placeholder="例如 4B012345" autocapitalize="characters"></label></form>
-  <p class="note" style="margin:0 0 6px">排行榜上的暱稱和學號，所有能開這個遊戲的人都看得到。</p>
-  <div class="shop"><button class="bb r" id="upGo">上傳成績</button><button class="bb g" id="upBoard">看排行榜</button><button class="bb k" id="upAgain">再挑戰一次</button></div>
-  <div class="fb" id="upFb"></div>
+  <div class="fb" id="upFb">${closed()?'排行榜已截止，這次成績不會上傳。':'成績上傳中…'}</div>
+  <div class="shop"><button class="bb r" id="upGo" hidden>重新上傳</button><button class="bb g" id="upBoard">看排行榜</button><button class="bb k" id="upAgain">再挑戰一次</button></div>
   ${review.length?`<h3>再複習一下</h3><ul class="list">${review.slice(0,12).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}`;
  ov('ovDay');sfx('win');
- $('#upBoard').onclick=()=>openBoard(diff);$('#upAgain').onclick=()=>ov('ovStart');
- $('#upForm').onsubmit=e=>{e.preventDefault();$('#upGo').click()};
- $('#upGo').onclick=async()=>{const name=$('#upName').value.trim(),sid=$('#upSid').value.trim().toUpperCase();
-  if(!name||!sid){$('#upFb').textContent='請填暱稱和學號';return}
-  if(!/^[A-Z0-9]{4,12}$/.test(sid)){$('#upFb').textContent='學號只能是 4–12 個英文字母或數字';return}
-  try{localStorage.setItem('bf-me',JSON.stringify({name,sid}))}catch(e){}
-  const entry={...lastEntry,name,sid,at:Date.now()};saveLocal(entry);$('#upGo').disabled=true;$('#upFb').textContent='上傳中…';
-  const r=await submitScore(entry);
-  $('#upFb').textContent={ok:'上傳成功！',kept:'已上傳過更高的分數，排行榜保留你最好的一次。',local:USE_SHEET()?'上傳失敗，成績先存在這台電腦。':'這個連結沒辦法寫入共享排行榜（要登入 Claude 並被邀請成可互動的成員）。成績已存在這台電腦的本機紀錄。',bad:'成績資料不正確，排行榜拒收。',err:'上傳失敗，成績先存在這台電腦。可以稍後再試。'}[r];
-  if(r==='err')$('#upGo').disabled=false;if(r==='ok'||r==='kept')setTimeout(()=>openBoard(diff),900)}}
+ $('#upBoard').onclick=()=>openBoard();$('#upAgain').onclick=()=>ov('ovStart');
+ const entry={...lastEntry,name:p.name||'?',sid:p.sid||'',at:Date.now()};saveLocal(entry);
+ const up=async()=>{$('#upGo').hidden=true;$('#upFb').textContent='成績上傳中…';const r=await submitScore(entry);
+  $('#upFb').textContent={ok:'上傳成功！已登上排行榜。',kept:'你之前有更高的分數，排行榜保留你最好的一次。',closed:'排行榜已截止，這次成績不會上傳。',local:'這個版本沒辦法寫入共享排行榜，成績已存在這台電腦。',bad:'成績資料不正確，排行榜拒收。',err:'上傳失敗（網路問題），成績先存在這台電腦，可以按「重新上傳」。'}[r]||'上傳失敗';
+  if(r==='err')$('#upGo').hidden=false;if(r==='ok'||r==='kept')setTimeout(()=>openBoard(),1200)};
+ $('#upGo').onclick=up;if(!closed()&&p.sid)up()}
 function saveLocal(e){try{const L=JSON.parse(localStorage.getItem('bf-local')||'[]');L.push(e);L.sort((a,b)=>b.score-a.score);localStorage.setItem('bf-local',JSON.stringify(L.slice(0,30)))}catch(x){}}
 async function submitScore(entry){
- if(USE_SHEET()){try{const r=await fetch(SHEET_URL,{method:'POST',body:JSON.stringify(entry)});const j=await r.json();return j.ok?(j.kept?'kept':'ok'):'bad'}catch(e){return'err'}}
+ if(closed())return'closed';
+ if(USE_SHEET()){try{const j=await jsonp({action:'submit',data:JSON.stringify(entry)});return j.ok?(j.kept?'kept':'ok'):(j.err==='closed'?'closed':'bad')}catch(e){return'err'}}
  if(!DB||!UID)return'local';
  try{const ref=DB.collection('scores_'+entry.diff).doc(UID);const snap=await ref.get();if(snap.exists&&(snap.data().score||0)>=entry.score)return'kept';await ref.set(entry);return'ok'}
  catch(e){return /perm|denied|forbid|not allowed|refus/i.test(String(e&&e.message||e))?'local':'err'}}
-let boardDiff='normal';
-function openBoard(d){boardDiff=d||boardDiff;document.querySelectorAll('[data-b]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.b===boardDiff));$('#bdBody').innerHTML='<p>讀取中…</p>';
- const prev=document.querySelector('.ov.on');if(!prev||prev.id!=='ovBoard')boardPrev=prev?prev.id:'';ov('ovBoard');loadBoard(boardDiff)}
 let boardPrev='';
+function openBoard(){$('#bdBody').innerHTML='<p>讀取中…</p>';$('#dlBoard').textContent=dlLine();
+ const prev=document.querySelector('.ov.on');if(!prev||prev.id!=='ovBoard')boardPrev=prev?prev.id:'';ov('ovBoard');loadBoard('normal')}
 function table(rows,meKey){if(!rows.length)return'<p>還沒有人上榜，來當第一名！</p>';
- return`<div class="lbwrap"><table class="lb"><thead><tr><th>名次</th><th>暱稱</th><th>學號</th><th class="n">分數</th><th class="n">營收</th><th class="n">正確率</th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${meKey&&meKey(r)?'me':''}"><td class="rk">${i+1}</td><td>${esc(r.name||'?')}</td><td>${esc(r.sid||'')}</td><td class="n">${esc(Number(r.score||0).toLocaleString('en-US'))}</td><td class="n">${esc(fmt(Number(r.rev||0)))}</td><td class="n">${esc(Number(r.acc||0))}%</td></tr>`).join('')}</tbody></table></div>`}
+ const md=['<span class="medal m1">冠軍</span>','<span class="medal m2">亞軍</span>','<span class="medal m3">季軍</span>'];
+ return`<div class="lbwrap"><table class="lb"><thead><tr><th>名次</th><th>暱稱</th><th>學號</th><th class="n">分數</th><th class="n">營收</th><th class="n">正確率</th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${meKey&&meKey(r)?'me':''}"><td class="rk">${i<3?md[i]:i+1}</td><td>${esc(r.name||'?')}</td><td>${esc(r.sid||'')}</td><td class="n">${esc(Number(r.score||0).toLocaleString('en-US'))}</td><td class="n">${esc(fmt(Number(r.rev||0)))}</td><td class="n">${esc(Number(r.acc||0))}%</td></tr>`).join('')}</tbody></table></div>`}
 function localRows(d){try{return JSON.parse(localStorage.getItem('bf-local')||'[]').filter(e=>e.diff===d).slice(0,20)}catch(e){return[]}}
-async function loadBoard(d){const box=$('#bdBody');
- if(USE_SHEET()){let me={};try{me=JSON.parse(localStorage.getItem('bf-me')||'{}')}catch(e){}
-  const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),10000);
-  try{const r=await fetch(SHEET_URL+'?t='+Date.now(),{signal:ctl.signal});const j=await r.json();clearTimeout(t);box.innerHTML=table((j.rows||[]).slice(0,30),x=>me.sid&&String(x.sid).toUpperCase()===me.sid)}
-  catch(e){clearTimeout(t);box.innerHTML='<p>排行榜讀取失敗，下面是這台電腦的紀錄：</p>'+table(localRows(d))}return}
- if(!DB){box.innerHTML='<p>目前無法讀取共享排行榜（需要登入 Claude）。下面是這台電腦的紀錄：</p>'+table(localRows(d));return}
- let done=false;const t=setTimeout(()=>{if(!done){box.innerHTML='<p>排行榜讀取逾時，下面是這台電腦的紀錄：</p>'+table(localRows(d))}},10000);
- try{const snap=await DB.collection('scores_'+d).orderBy('score','desc').limit(30).get();done=true;clearTimeout(t);if(boardDiff!==d)return;
+async function loadBoard(d){const box=$('#bdBody'),me=loadMe(),mine=x=>me.sid&&String(x.sid).toUpperCase()===me.sid;
+ if(USE_SHEET()){try{const j=await jsonp({action:'top'});box.innerHTML=table((j.rows||[]).slice(0,30),mine)}
+  catch(e){box.innerHTML='<p>排行榜讀取失敗（網路問題），下面是這台電腦的紀錄：</p>'+table(localRows(d),mine)}return}
+ if(!DB){box.innerHTML='<p>目前無法讀取共享排行榜（需要登入 Claude）。下面是這台電腦的紀錄：</p>'+table(localRows(d),mine);return}
+ let done=false;const t=setTimeout(()=>{if(!done){box.innerHTML='<p>排行榜讀取逾時，下面是這台電腦的紀錄：</p>'+table(localRows(d),mine)}},10000);
+ try{const snap=await DB.collection('scores_'+d).orderBy('score','desc').limit(30).get();done=true;clearTimeout(t);
   const rows=snap.docs.map(x=>Object.assign({_id:x.id},x.data()));box.innerHTML=table(rows,r=>UID&&r._id===UID)}
- catch(e){done=true;clearTimeout(t);box.innerHTML='<p>排行榜讀取失敗，下面是這台電腦的紀錄：</p>'+table(localRows(d))}}
-$('#bBoard').addEventListener('click',()=>openBoard('normal'));
+ catch(e){done=true;clearTimeout(t);box.innerHTML='<p>排行榜讀取失敗，下面是這台電腦的紀錄：</p>'+table(localRows(d),mine)}}
+$('#bBoard').addEventListener('click',()=>openBoard());
 $('#bdClose').addEventListener('click',()=>ov(boardPrev));
+refreshDl();setInterval(refreshDl,60000);
 
 /* ---------- vocabulary list ---------- */
 function speak(t){try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=.82;const v=s.getVoices().find(v=>/en[-_]US/i.test(v.lang));if(v)u.voice=v;s.speak(u)}catch(e){}}
@@ -786,7 +808,7 @@ cv.addEventListener('click',e=>{if(phase!=='idle')return;const r=cv.getBoundingC
 document.addEventListener('keydown',e=>{if(vocabOpen()){if(e.key==='Escape')$('#vClose').click();return}if(mg&&!mg.done&&mg.key&&!e.target.matches('input')){const k=e.key.toLowerCase();if(/^[tf1-4]$/.test(k))mg.key(k)}
  if(e.key==='Escape'&&$('#ovSt').classList.contains('on'))ov('')});
 $('#bGo').addEventListener('click',startBatch);
-$('#bStart').addEventListener('click',()=>{sfx('buy');challenge=true;newGame()});
+$('#bStart').addEventListener('click',()=>{sfx('tick');askName()});
 $('#bEndless').addEventListener('click',()=>{sfx('buy');challenge=false;newGame()});
 $('#bMenu').addEventListener('click',()=>{if(phase==='run'||phase==='ship')return toast('生產中，等這批出貨後再重新開始');mg=null;ov('ovStart')});
 document.querySelectorAll('.dbtn').forEach(b=>b.addEventListener('click',()=>setDiff(b.dataset.d)));
