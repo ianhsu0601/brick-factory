@@ -1,25 +1,24 @@
 /**
- * Brick Factory 積木工廠 — 排行榜後台（Google Apps Script）
- * 貼到「擴充功能 → Apps Script」，然後「部署 → 管理部署作業 → 編輯 → 版本：新版本 → 部署」
+ * Brick Factory 積木工廠 — 排行榜＋線上存檔後台（Google Apps Script）v3
+ * 更新方式：整段貼上取代舊程式 → 存檔 → 部署 → 管理部署作業 → 編輯（鉛筆）→ 版本：新版本 → 部署
  * 執行身分：我；誰可以存取：任何人。
+ *
+ * 會用到兩個工作表（第一次執行時自動建立）：
+ *   scores：排行榜（每個學號一列，存最新分數）
+ *   saves ：線上存檔（學號、暱稱、密碼雜湊、天數、遊戲進度 JSON）
  */
-const SHEET = 'scores';
-const MAX_REV = 10000;                                    // 5 天總營收的合理上限，超過視為假資料
-const TOP = 50;                                           // 排行榜回傳幾名
-const DEADLINE = new Date('2026-12-25T12:00:00+08:00');   // 12/25（五）中午 12:00 截止上傳
+const DEADLINE = new Date('2026-12-25T12:00:00+08:00');   // 12/25（五）中午 12:00 結算
+const TOP = 50;
 
-function sheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let s = ss.getSheetByName(SHEET);
-  if (!s) {
-    s = ss.insertSheet(SHEET);
-    s.appendRow(['時間', '暱稱', '學號', '分數', '營收', '正確率(%)']);
-    s.setFrozenRows(1);
-  }
+function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+function sheet_(name, header) {
+  let s = ss_().getSheetByName(name);
+  if (!s) { s = ss_().insertSheet(name); s.appendRow(header); s.setFrozenRows(1); }
   return s;
 }
+const scores_ = () => sheet_('scores', ['更新時間', '暱稱', '學號', '分數', '累計營收', '正確率(%)', '天數']);
+const saves_ = () => sheet_('saves', ['更新時間', '學號', '暱稱', '密碼雜湊', '天數', '進度']);
 
-// 有 callback 參數就回 JSONP（遊戲用這個，Safari 也能讀），沒有就回一般 JSON
 function reply_(o, cb) {
   const body = JSON.stringify(o);
   if (cb && /^[A-Za-z0-9_]{1,64}$/.test(cb)) {
@@ -27,66 +26,70 @@ function reply_(o, cb) {
   }
   return ContentService.createTextOutput(body).setMimeType(ContentService.MimeType.JSON);
 }
-
-// 防止有人在暱稱裡塞試算表公式
-function safe_(t) {
-  t = String(t || '').trim().slice(0, 12);
-  return /^[=+\-@]/.test(t) ? "'" + t : t;
+function safe_(t) { t = String(t || '').trim().slice(0, 12); return /^[=+\-@]/.test(t) ? "'" + t : t; }
+function hash_(sid, pin) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'brick-factory:' + sid + ':' + pin)
+    .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
 }
+function findRow_(s, col, key) {
+  const v = s.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) if (String(v[i][col]).toUpperCase() === key) return { row: i + 1, val: v[i] };
+  return null;
+}
+// 合理營收上限：每天最多約 (30+4×天) 塊 × 28 元
+function maxRev_(day) { return 28 * (30 * day + 2 * day * (day + 1)) + 1000; }
 
 function top_() {
-  return sheet_().getDataRange().getValues().slice(1)
-    .filter(r => r[2] !== '')
-    .map(r => ({ name: String(r[1]).replace(/^'/, ''), sid: String(r[2]), score: Number(r[3]), rev: Number(r[4]), acc: Number(r[5]) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, TOP);
+  return scores_().getDataRange().getValues().slice(1).filter(r => r[2] !== '')
+    .map(r => ({ name: String(r[1]).replace(/^'/, ''), sid: String(r[2]), score: Number(r[3]), rev: Number(r[4]), acc: Number(r[5]), day: Number(r[6]) }))
+    .sort((a, b) => b.score - a.score).slice(0, TOP);
 }
 
-function submit_(d) {
+function load_(p) {
+  const sid = String(p.sid || '').trim().toUpperCase(), pin = String(p.pin || '');
+  if (!/^[A-Z0-9]{4,12}$/.test(sid) || !/^\d{4}$/.test(pin)) return { ok: false, err: 'input' };
+  const f = findRow_(saves_(), 1, sid);
+  if (!f) return { ok: true, exists: false };
+  if (String(f.val[3]) !== hash_(sid, pin)) return { ok: false, err: 'pin' };
+  let state = null; try { state = JSON.parse(f.val[5]); } catch (e) {}
+  return { ok: true, exists: true, name: String(f.val[2]).replace(/^'/, ''), state };
+}
+
+function save_(d) {
   if (new Date() >= DEADLINE) return { ok: false, err: 'closed' };
-  const name = safe_(d.name);
-  const sid = String(d.sid || '').trim().toUpperCase();
-  const rev = Math.round(Number(d.rev));
-  const acc = Number(d.acc);
-  const score = Math.round(Number(d.score));
+  const sid = String(d.sid || '').trim().toUpperCase(), pin = String(d.pin || ''), name = safe_(d.name);
+  const st = d.state || {}, day = Math.round(Number(st.day)), rev = Math.round(Number(st.rev));
+  const okN = Number(st.acc && st.acc.ok), nN = Number(st.acc && st.acc.n);
+  if (!/^[A-Z0-9]{4,12}$/.test(sid) || !/^\d{4}$/.test(pin) || !name) return { ok: false, err: 'input' };
+  if (!(day >= 1 && day <= 2000) || !(rev >= 0 && rev <= maxRev_(day))) return { ok: false, err: 'range' };
+  if (!(nN >= 0 && okN >= 0 && okN <= nN)) return { ok: false, err: 'range' };
+  const acc = nN ? Math.round(okN / nN * 1000) / 10 : 0, score = Math.round(rev * acc / 100);
+  const json = JSON.stringify(st);
+  if (json.length > 20000) return { ok: false, err: 'size' };
 
-  // 基本檢查
-  if (!name) return { ok: false, err: 'name' };
-  if (!/^[A-Z0-9]{4,12}$/.test(sid)) return { ok: false, err: 'sid' };
-  if (!(rev >= 0 && rev <= MAX_REV) || !(acc >= 0 && acc <= 100)) return { ok: false, err: 'range' };
-  if (Math.abs(score - Math.round(rev * acc / 100)) > 2) return { ok: false, err: 'score' };
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
-    const s = sheet_();
-    const v = s.getDataRange().getValues();
-    for (let i = 1; i < v.length; i++) {
-      if (String(v[i][2]).toUpperCase() === sid) {          // 同一學號只留最高分
-        if (Number(v[i][3]) >= score) return { ok: true, kept: true };
-        s.getRange(i + 1, 1, 1, 6).setValues([[new Date(), name, sid, score, rev, acc]]);
-        return { ok: true };
-      }
+    const sv = saves_(), f = findRow_(sv, 1, sid), now = new Date(), h = hash_(sid, pin);
+    if (f) {
+      if (String(f.val[3]) !== h) return { ok: false, err: 'pin' };
+      if (Number(f.val[4]) > day) return { ok: false, err: 'old' };          // 不能用舊進度蓋掉新進度
+      sv.getRange(f.row, 1, 1, 6).setValues([[now, sid, name, h, day, json]]);
+    } else {
+      sv.appendRow([now, sid, name, h, day, json]);
     }
-    s.appendRow([new Date(), name, sid, score, rev, acc]);
-    return { ok: true };
-  } finally {
-    lock.releaseLock();
-  }
+    const sc = scores_(), g = findRow_(sc, 2, sid), rowv = [now, name, sid, score, rev, acc, day];
+    if (g) sc.getRange(g.row, 1, 1, 7).setValues([rowv]); else sc.appendRow(rowv);
+    return { ok: true, score };
+  } finally { lock.releaseLock(); }
 }
 
 function doGet(e) {
   const p = (e && e.parameter) || {};
-  if (p.action === 'submit') {
-    let d;
-    try { d = JSON.parse(p.data || '{}'); } catch (err) { return reply_({ ok: false, err: 'json' }, p.callback); }
-    return reply_(submit_(d), p.callback);
-  }
-  return reply_({ ok: true, closed: new Date() >= DEADLINE, rows: top_() }, p.callback);
-}
-
-function doPost(e) {
-  let d;
-  try { d = JSON.parse(e.postData.contents); } catch (err) { return reply_({ ok: false, err: 'json' }); }
-  return reply_(submit_(d));
+  let out;
+  try {
+    if (p.action === 'load') out = load_(p);
+    else if (p.action === 'save') out = save_(JSON.parse(p.data || '{}'));
+    else out = { ok: true, closed: new Date() >= DEADLINE, rows: top_() };
+  } catch (err) { out = { ok: false, err: 'server' }; }
+  return reply_(out, p.callback);
 }
